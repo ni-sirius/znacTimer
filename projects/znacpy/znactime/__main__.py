@@ -31,8 +31,8 @@ def _show_already_running_dialog():
     dialog.setWindowTitle("znacTime is already running")
     dialog.setIcon(QMessageBox.Icon.Information)
     dialog.setText(
-        "Another znacTime window is already using this database. "
-        "Return to the existing window, or close it before starting a new instance."
+        "znacTime is already using this database. Right-click its tray or menu bar "
+        "icon and choose Open znacTime to return to the window, or Exit to quit."
     )
     exit_button = dialog.addButton(
         "Exit application",

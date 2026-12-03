@@ -90,33 +90,29 @@ Surface {
             }
         }
         Item { Layout.preferredWidth: 22 }
-        AppButton {
+        WorkdayButton {
             id: primaryButton
             objectName: "primaryWorkdayButton"
-            readonly property string iconName: ({ working: "pause", paused: "resume", complete: "reopen" })[root.ui.workState] || "start"
             colors: root.colors
             dark: root.ui.dark
-            tone: "primary"
-            text: ({ start: "Start day", pause: "Pause", resume: "Resume", reopen: "Reopen day" })[iconName]
-            icon.source: "icons/workday-" + iconName + ".svg"
+            workState: root.ui.workState
+            busy: root.ui.busy
             Layout.preferredWidth: 128
             Layout.preferredHeight: 33
-            enabled: !root.ui.busy && ["idle", "working", "paused"].indexOf(root.ui.workState) >= 0
             onClicked: {
                 root.editSession.finishActive()
                 root.controller.primaryAction()
             }
         }
-        AppButton {
+        WorkdayButton {
             id: stopButton
             objectName: "stopWorkdayButton"
             colors: root.colors
             tone: "stop"
-            text: "Stop day"
-            icon.source: "icons/workday-stop.svg"
+            workState: root.ui.workState
+            busy: root.ui.busy
             Layout.preferredWidth: 128
             Layout.preferredHeight: 33
-            enabled: !root.ui.busy && ["working", "paused"].indexOf(root.ui.workState) >= 0
             onClicked: {
                 root.editSession.finishActive()
                 root.controller.stopWorkday()

@@ -9,6 +9,7 @@ ApplicationWindow {
     required property var controller
     required property var menuAccessKeys
     required property var focusNavigation
+    property QtObject workdayTray
     readonly property bool focusNavigationEnabled: !ui.busy && !menuNavigationActive
         && !monthHeader.popupVisible && !settingsDialog.visible && !cellEditor.visible
         && !notificationDialog.visible && !confirmationDialog.visible && !taskDialog.visible && !aboutDialog.visible
@@ -93,6 +94,7 @@ ApplicationWindow {
     }
 
     onClosing: function(event) {
+        if (workdayTray && workdayTray.keepRunningOnClose()) return
         if (ui.busy) {
             event.accepted = false
             controller.cancelTask()
@@ -144,7 +146,7 @@ ApplicationWindow {
             Action { text: "Export &PDF"; onTriggered: window.openExport("pdf") }
             Action { text: "&Back Up Database"; onTriggered: window.openExport("backup") }
             MenuSeparator { }
-            Action { id: quitAction; text: "E&xit"; shortcut: window.controller.quitShortcuts[0]; onTriggered: window.close() }
+            Action { id: quitAction; text: "E&xit"; shortcut: window.controller.quitShortcuts[0]; onTriggered: window.workdayTray.exitApplication() }
         }
         AppMenu {
             id: approvalsMenu
