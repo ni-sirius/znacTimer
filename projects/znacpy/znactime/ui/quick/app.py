@@ -1,4 +1,4 @@
-"""Own the QML engine and controller for the lifetime of the main window."""
+"""Own the main window, tray player, and controller until the application exits."""
 
 from pathlib import Path
 
@@ -11,6 +11,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from znactime.ui.quick.controller import ApplicationController
 from znactime.ui.quick.focus_navigation import FocusNavigation
 from znactime.ui.quick.menu_keys import MenuAccessKeys
+from znactime.ui.quick.tray import WorkdayTray
 
 
 QML_DIRECTORY = Path(__file__).with_name("qml")
@@ -28,6 +29,7 @@ class TimeTrackerApp:
         self.menu_access_keys = MenuAccessKeys(self.controller)
         self.focus_navigation = FocusNavigation(self.controller)
         self.engine = QQmlApplicationEngine()
+        self.tray = None
         self._shutdown = False
         self._first_show = True
         self.errors = []
@@ -42,6 +44,8 @@ class TimeTrackerApp:
             self.shutdown()
             raise RuntimeError("Could not load the QML interface:\n" + "\n".join(self.errors))
         self.window = self.engine.rootObjects()[0]
+        self.tray = WorkdayTray(self.engine, self.controller, self.window, QML_DIRECTORY, APP_ICON_PATH)
+        self.window.setProperty("workdayTray", self.tray)
         self.menu_access_keys.window = self.window
         self.window.installEventFilter(self.menu_access_keys)
         self.window.installEventFilter(self.focus_navigation)
@@ -62,6 +66,7 @@ class TimeTrackerApp:
             cloak_until_first_frame(self.window)
         self._first_show = False
         self.window.show()
+        self.tray.show()
 
     def close(self):
         self.window.close()
@@ -70,6 +75,8 @@ class TimeTrackerApp:
         if self._shutdown:
             return
         self._shutdown = True
+        if self.tray is not None:
+            self.tray.shutdown()
         if self.menu_access_keys.window is not None:
             self.menu_access_keys.window.removeEventFilter(self.menu_access_keys)
             self.menu_access_keys.window.removeEventFilter(self.focus_navigation)

@@ -5,19 +5,21 @@ import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
-from PySide6.QtCore import QObject, QPointF, QSettings, Qt, QEvent, QMetaObject, QTimer, Q_ARG
+from PySide6.QtCore import QObject, QPointF, QRect, QSize, QSettings, Qt, QEvent, QMetaObject, QTimer, Q_ARG
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QKeyEvent
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtTest import QSignalSpy, QTest
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from shiboken6 import isValid
 
 from znactime.storage.legacy_csv_import import LegacyImportCancelled
 from znactime.storage.sqlite.repository import SQLiteRepository
 from znactime.ui.quick.app import TimeTrackerApp
+from znactime.ui.quick.tray import popover_position
 from znactime.ui.qt.settings import FIT_STARTUP_HEIGHT_KEY, INITIAL_HEIGHT_KEY
 
 
@@ -114,6 +116,132 @@ class QuickUITest(unittest.TestCase):
                 return item.objectName()
             item = item.parentItem()
         return None
+
+    def test_tray_click_opens_player_while_minimized_and_syncs_both_windows(self):
+        tray = self.window.tray
+        current = self.window.controller
+        self.window.window.showMinimized()
+        self.app.processEvents()
+        tray.icon.activated.emit(QSystemTrayIcon.Trigger)
+        self.app.processEvents()
+        popup = tray.window
+        self.assertIsNotNone(popup, self.window.errors)
+        self.assertTrue(popup.isVisible())
+        self.assertTrue(self.window.window.windowStates() & Qt.WindowMinimized)
+        primary = popup.findChild(QObject, "trayPrimary")
+        stop = popup.findChild(QObject, "trayStop")
+        badge = popup.findChild(QObject, "trayDayType")
+        elapsed = popup.findChild(QObject, "trayElapsed")
+        self.assertEqual(primary.property("text"), "Start day")
+        self.assertFalse(stop.isEnabled())
+        self.click(primary, window=popup)
+        self.assertEqual(current.state["workState"], "working")
+        self.assertTrue(current.editCell(0, 2, "09:00"))
+        self.assertEqual(elapsed.property("text"), "5h 30m")
+        self.click(primary, window=popup)
+        self.assertEqual(primary.property("text"), "Resume")
+        self.click(badge, window=popup)
+        editor = popup.findChild(QObject, "trayDayEditor")
+        editor.setProperty("text", "Training")
+        QTest.keyClick(popup, Qt.Key_Return)
+        self.assertEqual(current.cellValue(0, 1), "Training")
+        self.click(stop, window=popup)
+        self.assertEqual(current.cellValue(0, 3), "14:30")
+        tray.icon.activated.emit(QSystemTrayIcon.Trigger)
+        self.assertFalse(popup.isVisible())
+        tray.icon.activated.emit(QSystemTrayIcon.Trigger)
+        self.app.processEvents()
+        QTest.keyClick(popup, Qt.Key_Escape)
+        self.app.processEvents()
+        self.assertFalse(popup.isVisible())
+
+    def test_tray_confirmation_is_visible_and_respected_with_main_window_minimized(self):
+        controller = self.window.controller
+        self.assertTrue(controller.editCell(0, 2, "09:00"))
+        self.assertTrue(controller.editCell(0, 4, "00:30"))
+        self.window.window.showMinimized()
+        self.app.processEvents()
+        tray = self.window.tray
+        tray.activate(QSystemTrayIcon.Trigger)
+        self.app.processEvents()
+        self.click(tray.window.findChild(QObject, "trayPrimary"), window=tray.window)
+        QTest.qWait(30)
+        dialog = self.find("confirmationDialog")
+        self.assertTrue(self.dialog_window(dialog).isVisible())
+        self.assertFalse(self.window.window.windowStates() & Qt.WindowMinimized)
+        self.assertFalse(tray.window.isVisible())
+        self.invoke(dialog, "reject")
+        self.assertEqual(controller.cellValue(0, 4), "00:30")
+
+    def test_tray_position_stays_on_icon_screen_at_both_edges(self):
+        size = QSize(320, 260)
+        area = QRect(-1280, 30, 1280, 960)
+        for anchor, below in [(QRect(-24, 2, 20, 20), True), (QRect(-1280, 990, 20, 20), False)]:
+            position, points_up = popover_position(anchor, area, size)
+            self.assertEqual(points_up, below)
+            self.assertTrue(area.contains(QRect(position, size)))
+
+    def test_close_to_tray_keeps_player_running_until_explicit_exit(self):
+        tray = self.window.tray
+        if self.app.platformName() == "offscreen":
+            # The headless plugin has no shell notification area.
+            tray.icon.show()
+            self.enterContext(patch.object(QSystemTrayIcon, "isSystemTrayAvailable", return_value=True))
+        main = self.window.window
+        self.assertTrue(self.window.controller.editCell(0, 2, "09:00"))
+        main.close()
+        self.assertFalse(main.isVisible())
+        self.assertTrue(tray.icon.isVisible())
+        tray.icon.activated.emit(QSystemTrayIcon.Trigger)
+        self.app.processEvents()
+        self.assertTrue(tray.window.isVisible())
+        primary = tray.window.findChild(QObject, "trayPrimary")
+        self.assertEqual(primary.property("text"), "Pause")
+        self.click(primary, window=tray.window)
+        self.assertEqual(self.window.controller.state["workState"], "paused")
+        if self.app.platformName() == "windows":
+            self.assertIs(tray.icon.contextMenu(), tray.menu)
+        else:
+            tray.icon.activated.emit(QSystemTrayIcon.Context)
+            self.assertTrue(tray.menu.isVisible())
+            tray.menu.hide()
+        actions = {action.text(): action for action in tray.menu.actions()}
+        actions["Open znacTime"].trigger()
+        self.assertTrue(main.isVisible())
+        self.assertFalse(tray.window.isVisible())
+
+        # A normal close inside the real application event loop must leave it
+        # running long enough for an explicit Exit from the tray.
+        exit_action = actions["Exit"]
+        exits = QSignalSpy(exit_action.triggered)
+        watchdog = QTimer()
+        watchdog.setSingleShot(True)
+        watchdog.timeout.connect(lambda: self.app.exit(99))
+        watchdog.start(4000)
+        QTimer.singleShot(0, main, main.close)
+        QTimer.singleShot(100, exit_action, exit_action.trigger)
+        try:
+            self.assertEqual(self.app.exec(), 0)
+        finally:
+            watchdog.stop()
+        self.assertEqual(exits.count(), 1)
+        self.assertFalse(tray.icon.isVisible())
+
+    def test_tray_dismisses_on_focus_loss_and_main_window_close(self):
+        tray = self.window.tray
+        tray.activate(QSystemTrayIcon.Trigger)
+        QTest.qWait(30)
+        self.window.window.requestActivate()
+        QTest.qWait(30)
+        self.assertFalse(tray.window.isVisible())
+        # A keyboard focus change can leave the pointer over the icon.
+        QTest.qWait(self.app.styleHints().mouseDoubleClickInterval() + 1)
+        tray.activate(QSystemTrayIcon.Trigger)
+        self.app.processEvents()
+        self.assertTrue(tray.window.isVisible())
+        self.window.close()
+        self.app.processEvents()
+        self.assertFalse(tray.window.isVisible())
 
     def press_tab(self, *, reverse=False, backtab=False):
         QTest.keyClick(self.window.window, Qt.Key_Backtab if backtab else Qt.Key_Tab,
@@ -328,7 +456,8 @@ class QuickUITest(unittest.TestCase):
         watchdog.start(1500)
         QTimer.singleShot(0, self.window.close)
         try:
-            self.assertEqual(self.app.exec(), 0, "A dialog kept the closed application alive")
+            with patch.object(QSystemTrayIcon, "isSystemTrayAvailable", return_value=False):
+                self.assertEqual(self.app.exec(), 0, "Without a tray, closing the window must exit")
         finally:
             watchdog.stop()
         self.assertFalse(host.isVisible())

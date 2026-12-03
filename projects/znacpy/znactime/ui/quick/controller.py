@@ -4,6 +4,7 @@ import calendar
 import os
 from collections.abc import Mapping
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
@@ -12,16 +13,16 @@ from PySide6.QtGui import QGuiApplication, QKeySequence, QWindow
 
 from znactime.config import APP_NAME, VERSION
 from znactime.core.calendar_utils import build_calendar_week_text
-from znactime.core.constants import DATE_FORMAT, PERIOD_SEPARATOR, UNSET_TIME, ZERO_DURATION
+from znactime.core.constants import DATE_FORMAT, NORMAL_DAY, PERIOD_SEPARATOR, UNSET_TIME, ZERO_DURATION
 from znactime.core.day_evaluator import DayEvaluator
 from znactime.core.models import MonthStats
-from znactime.core.time_utils import hours_to_hhmm, open_interruption_start, parse_interruption_input
+from znactime.core.time_utils import expected_end_time, hours_to_hhmm, open_interruption_start, parse_interruption_input
 from znactime.storage.atomic_file import reject_protected_destination, sqlite_protected_paths
 from znactime.storage.errors import StorageConflict, StorageError
 from znactime.storage.legacy_csv_import import LegacyImportCancelled, preflight_legacy_data
 from znactime.storage.sqlite.repository import SQLiteRepository
 from znactime.ui.qt.first_launch import format_preflight_summary
-from znactime.ui.qt.repository_mapper import parse_display_date
+from znactime.ui.qt.repository_mapper import day_record_to_entry, parse_display_date
 from znactime.ui.qt.settings import (
     FIT_STARTUP_HEIGHT_KEY, INITIAL_HEIGHT_KEY, INITIAL_WIDTH_KEY,
     SHOW_EXPECTED_END_KEY, load_startup_window_settings, load_work_schedule_settings,
@@ -43,10 +44,20 @@ def _qml_colors(colors):
             for key, value in colors.items()}
 
 
+@dataclass(frozen=True)
+class WorkdayStatus:
+    state: str
+    primary: str
+    message: str
+    footer: str
+    worked_minutes: int
+
+
 class ApplicationController(QObject):
     changed = Signal()
     progressChanged = Signal()
     workStatusChanged = Signal()
+    trayDayChanged = Signal()
     notification = Signal(str, str)
     confirmation = Signal(str, str, int)
     scrollToToday = Signal(int)
@@ -136,13 +147,14 @@ class ApplicationController(QObject):
 
     def _publish_work_status(self, now):
         closed = self._record is not None and self._record.status == "closed"
-        _, _, _, text = self._workday_state(now, self._today_entry(now), closed)
+        text = self._workday_state(now, self._today_entry(now), closed).footer
         if text != self._work_status_text:
             self._work_status_text = text
             self.workStatusChanged.emit()
 
     @staticmethod
     def _workday_state(now, today_entry, closed):
+        worked = 0
         work_state, primary, message = "unavailable", "Start work", "Open the current, unlocked month to use workday controls"
         if today_entry is not None and not closed:
             pause_start = open_interruption_start(today_entry.interruption)
@@ -171,13 +183,13 @@ class ApplicationController(QObject):
             status_text = f"Paused since {pause_start} · {minutes // 60:02d}:{minutes % 60:02d}"
         elif work_state == "complete":
             status_text = f"Workday complete · {today_entry.start}–{today_entry.end}"
-        return work_state, primary, message, status_text
+        return WorkdayStatus(work_state, primary, message, status_text, worked)
 
     def _build_state(self, now):
         record = self._record
         closed = record is not None and record.status == "closed"
         today_entry = self._today_entry(now)
-        work_state, primary, message, status_text = self._workday_state(now, today_entry, closed)
+        work = self._workday_state(now, today_entry, closed)
         fit, width, height = load_startup_window_settings(self.settings)
         return {
             "title": f"{APP_NAME} v{VERSION}", "version": VERSION,
@@ -190,8 +202,8 @@ class ApplicationController(QObject):
             "previousUnclosed": self._previous_unclosed,
             "carry": hours_to_hhmm(record.opening_balance_minutes / 60) if record else "00:00",
             "balance": hours_to_hhmm(self._model.final_balance_hours()),
-            "workState": work_state, "primaryText": primary, "workMessage": message,
-            "workStatusText": status_text,
+            "workState": work.state, "primaryText": work.primary, "workMessage": work.message,
+            "workStatusText": work.footer,
             "todayBadge": self._model.data(self._model.index(now.day - 1, 1), QuickMonthModel.BADGE) if today_entry is not None else {},
             "todayText": now.strftime("%A, %d %B"), "todayRow": now.day - 1,
             "dark": self.theme.is_dark(), "theme": self.theme.mode,
@@ -211,6 +223,52 @@ class ApplicationController(QObject):
         if (self.year, self.month) != (now.year, now.month):
             return None
         return self._model.entry_for_date(now.strftime(DATE_FORMAT))
+
+    def _tray_entry(self, now):
+        if (self.year, self.month) == (now.year, now.month):
+            return self._today_entry(now), self._model.month_closed
+        # Browsing the archive must not retarget the player or navigate the table.
+        record = self.repository.view_month(now.year, now.month)
+        return day_record_to_entry(record.days[now.day - 1]), record.status == "closed"
+
+    @Slot(result="QVariantMap")
+    def trayDay(self):
+        now = self._clock()
+        try:
+            entry, closed = self._tray_entry(now)
+        except StorageError as error:
+            return {"error": str(error)}
+        if entry is None:
+            return {}
+        work = self._workday_state(now, entry, False)
+        expected = None
+        if self._show_expected_end and not closed and entry.end == UNSET_TIME:
+            hours = self._day_hours if entry.expected_work_minutes is None else entry.expected_work_minutes / 60
+            expected = expected_end_time(entry.start, entry.interruption, hours)
+        return {
+            "date": entry.date, "revision": entry.revision, "dayType": entry.special,
+            "state": "closed" if closed else work.state,
+            "worked": f"{work.worked_minutes // 60}h {work.worked_minutes % 60:02d}m",
+            "start": entry.start, "end": expected or entry.end, "projected": expected is not None,
+        }
+
+    @Slot(str, int, str, result=bool)
+    def setTrayDayType(self, displayed_date, revision, value):
+        now = self._clock()
+        if self._tasks.busy or displayed_date != now.strftime(DATE_FORMAT):
+            return False
+        target = {"row": now.day - 1, "column": 1, "date": displayed_date, "revision": revision}
+        if (self.year, self.month) == (now.year, now.month):
+            return self.commitCellEdit(target, value)
+        try:
+            self.repository.update_day(now.date(), expected_revision=revision, fields=frozenset({"special_day"}),
+                                       special_day=value.strip() or NORMAL_DAY)
+        except StorageError as error:
+            self.notification.emit("Day type update failed", str(error))
+            self.trayDayChanged.emit()
+            return False
+        self.trayDayChanged.emit()
+        return True
 
     def load_month(self):
         try:
@@ -287,6 +345,7 @@ class ApplicationController(QObject):
                 self._today = today
                 return
         self._publish_work_status(now)
+        self.trayDayChanged.emit()
 
     @Slot(int, int, str, result=bool)
     def editCell(self, row, column, value):
@@ -401,10 +460,9 @@ class ApplicationController(QObject):
                 self.notification.emit("Operation failed", str(error))
                 self.load_month()
 
-    def _work_action(self, action, *, replace_duration=False):
+    def _work_action(self, action, work_date, *, replace_duration=False):
         now = self._clock()
-        entry = self._today_entry(now)
-        if self._tasks.busy or entry is None or self._model.month_closed:
+        if self._tasks.busy or work_date != now.date():
             return
         try:
             minute = now.hour * 60 + now.minute
@@ -412,35 +470,61 @@ class ApplicationController(QObject):
                 self.repository.start_pause(now.date(), minute, now, replace_duration=replace_duration)
             else:
                 getattr(self.repository, action)(now.date(), minute, now)
-            self.load_month()
         except StorageError as error:
             self.notification.emit("Workday update failed", str(error))
+        if (self.year, self.month) == (work_date.year, work_date.month):
+            self.load_month()
+        else:
+            self.trayDayChanged.emit()
 
     @Slot()
     def primaryAction(self):
         entry = self._today_entry()
         if self._tasks.busy or entry is None or self._model.month_closed:
             return
+        self._primary_action(entry)
+
+    def _primary_action(self, entry):
+        work_date = parse_display_date(entry.date)
         if entry.start == UNSET_TIME:
             if entry.end != UNSET_TIME:
                 self._ask("Clear existing end time?", f"Starting the day will clear the existing end time ({entry.end}). Continue?",
-                          lambda: self._work_action("start_workday"))
+                          lambda: self._work_action("start_workday", work_date))
             else:
-                self._work_action("start_workday")
+                self._work_action("start_workday", work_date)
         elif entry.end == UNSET_TIME:
             if open_interruption_start(entry.interruption):
-                self._work_action("resume_workday")
+                self._work_action("resume_workday", work_date)
             elif entry.interruption not in ("", ZERO_DURATION) and PERIOD_SEPARATOR not in entry.interruption:
                 self._ask("Replace interruption duration?", "Today's interruption is stored as a duration. Replace it with the recorded pause period?",
-                          lambda: self._work_action("pause", replace_duration=True))
+                          lambda: self._work_action("pause", work_date, replace_duration=True))
             else:
-                self._work_action("pause")
+                self._work_action("pause", work_date)
 
     @Slot()
     def stopWorkday(self):
         entry = self._today_entry()
-        if entry is not None and entry.start != UNSET_TIME and entry.end == UNSET_TIME:
-            self._work_action("stop_workday")
+        if entry is not None and not self._model.month_closed and entry.start != UNSET_TIME and entry.end == UNSET_TIME:
+            self._work_action("stop_workday", parse_display_date(entry.date))
+
+    @Slot(str, str)
+    def trayAction(self, displayed_date, action):
+        now = self._clock()
+        if self._tasks.busy or displayed_date != now.strftime(DATE_FORMAT):
+            self.trayDayChanged.emit()
+            return
+        try:
+            entry, closed = self._tray_entry(now)
+        except StorageError as error:
+            self.notification.emit("Workday unavailable", str(error))
+            return
+        state = self._workday_state(now, entry, closed).state
+        if action == "stop" and state in ("working", "paused"):
+            self._work_action("stop_workday", now.date())
+        elif action == {"idle": "start", "working": "pause", "paused": "resume"}.get(state):
+            self._primary_action(entry)
+        else:
+            self.trayDayChanged.emit()
 
     @Slot()
     def closeMonth(self):
