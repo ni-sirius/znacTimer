@@ -71,6 +71,17 @@ written to the table immediately, so the UI and stored record stay aligned.
 The End column can show a purple outlined expected finish time until the real end is
 entered.
 
+On Windows, left-click the znacTime icon in the taskbar notification area.
+On macOS, click the clock icon in the menu bar. The compact player shows
+today's worked time, start and end, day type, and workday buttons, including
+when the main window is minimized or showing a different month. Click the
+day type to edit it and press Enter to save. The player follows the work
+schedule's expected-finish setting. Click outside it or press Escape to dismiss.
+
+Closing the main window keeps tracking active in the tray. Left-click the icon
+for the player, or right-click and choose **Open znacTime** to restore the
+main window. Choose **Exit** from the same menu to quit the application.
+
 ### Edit time and interruptions
 
 Click a Special day, Start, or End badge to edit it; Enter saves and Escape cancels.
