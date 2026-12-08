@@ -93,6 +93,25 @@ ApplicationWindow {
         height = ui.initialHeight
     }
 
+    Component {
+        id: nativeTrayMenu
+        Menu {
+            objectName: "nativeTrayMenu"
+            popupType: Popup.Native
+            MenuItem { text: "Open znacTime"; onTriggered: window.workdayTray.open_main_window() }
+            MenuSeparator {}
+            MenuItem { text: "Exit"; onTriggered: window.workdayTray.exitApplication() }
+        }
+    }
+    Connections {
+        property var menu: null
+        target: window.workdayTray
+        function onNativeMenuRequested() {
+            if (!menu) menu = nativeTrayMenu.createObject(window.contentItem)
+            menu.popup(window.contentItem)
+        }
+    }
+
     onClosing: function(event) {
         if (workdayTray && workdayTray.keepRunningOnClose()) {
             event.accepted = false

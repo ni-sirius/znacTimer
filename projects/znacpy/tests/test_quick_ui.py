@@ -201,7 +201,7 @@ class QuickUITest(unittest.TestCase):
         self.assertEqual(self.window.controller.state["workState"], "paused")
         if self.app.platformName() == "windows":
             self.assertIs(tray.icon.contextMenu(), tray.menu)
-        else:
+        elif self.app.platformName() == "offscreen":
             tray.icon.activated.emit(QSystemTrayIcon.Context)
             self.assertTrue(tray.menu.isVisible())
             tray.menu.hide()
@@ -251,6 +251,18 @@ class QuickUITest(unittest.TestCase):
             main.close()
         self.assertFalse(main.isVisible())
         tray._application_state_changed(Qt.ApplicationActive)
+        self.assertTrue(main.isVisible())
+
+    def test_native_tray_menu_actions_when_main_window_is_hidden(self):
+        if self.app.platformName() != "offscreen":
+            self.skipTest("Inspect menu actions using the nonblocking headless menu")
+        main = self.window.window
+        main.hide()
+        self.window.tray.nativeMenuRequested.emit()
+        menu = self.find("nativeTrayMenu")
+        items = [item for item in menu.findChildren(QObject) if item.inherits("QQuickMenuItem")]
+        self.assertEqual([item.property("text") for item in items], ["Open znacTime", "Exit"])
+        self.invoke(items[0], "triggered")
         self.assertTrue(main.isVisible())
 
     @unittest.skipUnless(sys.platform == "win32", "Windows shortcut relaunch")

@@ -2,7 +2,7 @@
 
 from time import monotonic
 
-from PySide6.QtCore import QCoreApplication, QObject, QPoint, QRect, QSize, Qt, QUrl, Slot
+from PySide6.QtCore import QCoreApplication, QObject, QPoint, QRect, QSize, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QCursor, QGuiApplication, QIcon
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
@@ -19,6 +19,8 @@ def popover_position(anchor, available, size):
 
 
 class WorkdayTray(QObject):
+    nativeMenuRequested = Signal()
+
     def __init__(self, engine, controller, main_window, qml_directory, app_icon):
         super().__init__(engine)
         self.engine = engine
@@ -73,7 +75,11 @@ class WorkdayTray(QObject):
 
     def activate(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.Context and self.icon.contextMenu() is None:
-            self.menu.popup(QCursor.pos())
+            self._hide_player()
+            if QGuiApplication.platformName() == "cocoa":
+                self.nativeMenuRequested.emit()
+            else:
+                self.menu.popup(QCursor.pos())
             return
         if reason != QSystemTrayIcon.ActivationReason.Trigger:
             return
@@ -141,6 +147,7 @@ class WorkdayTray(QObject):
         if self.window is not None and self.window.isVisible():
             self.open_main_window()
 
+    @Slot()
     def open_main_window(self):
         self._hide_player()
         if self.main_window.windowStates() & Qt.WindowMinimized:
