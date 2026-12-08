@@ -925,7 +925,7 @@ class QuickUITest(unittest.TestCase):
         from dataclasses import replace
 
         controller = self.window.controller
-        for width in (800, 900, 1250):
+        for width in (800, 900, 1250, 1920):
             self.window.window.resize(width, 900)
             for unclosed in (False, True):
                 controller._record = replace(controller._record, opening_balance_minutes=-74040)
@@ -939,6 +939,16 @@ class QuickUITest(unittest.TestCase):
                 action = self.find("monthActionButton")
                 self.assertLessEqual(carry.x() + carry.width(), action.x())
                 self.assertLessEqual(action.x() + action.width(), self.find("monthHeader").width())
+                summary = self.find("calendarWeekSummary")
+                self.assertGreaterEqual(summary.width(), summary.implicitWidth())
+                today = self.find("todayButton")
+                year = self.find("yearSelector")
+                month = self.find("monthSelector")
+                controls_width = (year.implicitWidth() + month.implicitWidth() + today.implicitWidth()
+                                  + 2 * today.parentItem().property("spacing"))
+                self.assertAlmostEqual(summary.width(), max(controls_width, summary.implicitWidth()), delta=1)
+                self.assertAlmostEqual(summary.mapToScene(QPointF(summary.width(), 0)).x(),
+                                       today.mapToScene(QPointF(today.width(), 0)).x(), delta=1)
 
     def test_pointer_and_keyboard_edit_commit_to_sqlite(self):
         self.click(self.find("monthCell_0_2"))

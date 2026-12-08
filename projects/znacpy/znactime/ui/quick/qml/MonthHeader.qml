@@ -17,20 +17,20 @@ Surface {
         anchors.topMargin: 8; anchors.bottomMargin: 8
         spacing: 8
         ColumnLayout {
-            id: period
-            Layout.preferredWidth: 255
-            Layout.minimumWidth: 200
-            Layout.maximumWidth: Layout.preferredWidth
+            Layout.minimumWidth: implicitWidth
+            Layout.maximumWidth: implicitWidth
             Layout.alignment: Qt.AlignTop
             spacing: 3
             RowLayout {
+                Layout.fillWidth: true
                 spacing: 6
                 AppSpinBox {
                     id: yearSelector
                     objectName: "yearSelector"
                     colors: root.colors
                     from: 2000; to: 2100; value: root.ui.year
-                    Layout.preferredWidth: 79
+                    implicitWidth: Math.ceil(yearMetrics.advanceWidth(displayText)) + leftPadding + rightPadding
+                    FontMetrics { id: yearMetrics; font: yearSelector.font }
                     Layout.preferredHeight: 35
                     enabled: !root.ui.busy
                     textFromValue: function(value) { return value.toString() }
@@ -42,6 +42,8 @@ Surface {
                     id: monthSelector
                     objectName: "monthSelector"
                     colors: root.colors
+                    implicitContentWidthPolicy: ComboBox.WidestText
+                    implicitWidth: Math.ceil(implicitContentWidth) + leftPadding + rightPadding
                     Layout.fillWidth: true
                     Layout.preferredHeight: 35
                     model: root.ui.months
@@ -50,34 +52,25 @@ Surface {
                     Accessible.name: "Month"
                     onActivated: root.controller.selectMonth(root.ui.year, currentIndex + 1)
                 }
-            }
-            RowLayout {
-                spacing: 0
-                Layout.fillWidth: true
-                Repeater {
-                    model: root.ui.calendarWeek.split(", ")
-                    delegate: Label {
-                        required property string modelData
-                        Layout.fillWidth: true
-                        text: modelData
-                        font.pixelSize: 11
-                        color: root.colors.header.muted
-                        elide: Text.ElideRight
-                    }
+                AppButton {
+                    id: todayButton
+                    objectName: "todayButton"
+                    colors: root.colors
+                    tone: "badge"
+                    text: "Today"
+                    implicitWidth: Math.ceil(implicitContentWidth) + leftPadding + rightPadding
+                    Layout.preferredHeight: 35
+                    enabled: !root.ui.busy
+                    onClicked: root.controller.showToday()
                 }
             }
-        }
-        AppButton {
-            id: todayButton
-            objectName: "todayButton"
-            colors: root.colors
-            tone: "badge"
-            text: "Today"
-            Layout.preferredWidth: 60
-            Layout.preferredHeight: 35
-            Layout.alignment: Qt.AlignTop
-            enabled: !root.ui.busy
-            onClicked: root.controller.showToday()
+            Label {
+                objectName: "calendarWeekSummary"
+                Layout.fillWidth: true
+                text: root.ui.calendarWeek
+                font.pixelSize: 11
+                color: root.colors.header.muted
+            }
         }
         Item { Layout.fillWidth: true }
         Rectangle {
