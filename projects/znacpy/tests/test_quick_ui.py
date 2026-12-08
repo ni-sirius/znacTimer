@@ -10,7 +10,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
-from PySide6.QtCore import QObject, QPointF, QRect, QSize, QSettings, Qt, QEvent, QMetaObject, QTimer, Q_ARG
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QSize, QSettings, Qt, QEvent, QMetaObject, QTimer, Q_ARG
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QKeyEvent
 from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
@@ -264,6 +264,35 @@ class QuickUITest(unittest.TestCase):
         self.assertEqual([item.property("text") for item in items], ["Open znacTime", "Exit"])
         self.invoke(items[0], "triggered")
         self.assertTrue(main.isVisible())
+
+    def test_outside_press_dismisses_player_without_focus_change(self):
+        tray = self.window.tray
+        tray.activate(QSystemTrayIcon.Trigger)
+        QTest.qWait(20)
+        QTest.mousePress(tray.window, Qt.LeftButton, Qt.NoModifier, QPoint(-5, -5))
+        self.assertFalse(tray.window.isVisible())
+        QTest.mouseRelease(tray.window, Qt.LeftButton, Qt.NoModifier, QPoint(-5, -5))
+
+    def test_external_menu_bar_click_without_a_qt_mouse_event_dismisses_player(self):
+        from znactime.ui.quick import macos_menu_bar
+
+        tray = self.window.tray
+        tray.activate(QSystemTrayIcon.Trigger)
+        player = tray.window
+        player.hide()
+        with (patch.object(macos_menu_bar.ctypes, "CDLL") as library,
+              patch.object(macos_menu_bar.QCursor, "pos", return_value=QPoint(5, 5)),
+              patch.object(tray.icon, "geometry", return_value=QRect(200, 0, 24, 24))):
+            counter = library.return_value.CGEventSourceCounterForEventType
+            counter.return_value = 0
+            macos_menu_bar.watch_menu_bar(player, tray.icon)
+            player.setPosition(100, 24)
+            player.show()
+            QTest.qWait(70)
+            self.assertTrue(player.isVisible())
+            counter.return_value = 1
+            QTest.qWait(100)
+            self.assertFalse(player.isVisible())
 
     @unittest.skipUnless(sys.platform == "win32", "Windows shortcut relaunch")
     def test_second_launch_restores_database_window(self):

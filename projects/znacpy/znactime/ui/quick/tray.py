@@ -2,7 +2,7 @@
 
 from time import monotonic
 
-from PySide6.QtCore import QCoreApplication, QObject, QPoint, QRect, QSize, Qt, QUrl, Signal, Slot
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QRect, QSize, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QCursor, QGuiApplication, QIcon
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
@@ -104,6 +104,11 @@ class WorkdayTray(QObject):
                 self.controller.notification.emit("Cannot open workday player", "The workday player interface could not be loaded.")
                 return
             self.window.activeChanged.connect(self._focus_changed)
+            self.window.installEventFilter(self)
+            if QGuiApplication.platformName() == "cocoa":
+                from znactime.ui.quick.macos_menu_bar import watch_menu_bar
+
+                watch_menu_bar(self.window, self.icon)
 
         anchor = self.icon.geometry()
         screen = QGuiApplication.screenAt(anchor.center()) if anchor.isValid() else None
@@ -119,6 +124,15 @@ class WorkdayTray(QObject):
         self.window.show()
         self.window.raise_()
         self.window.requestActivate()
+
+    def eventFilter(self, watched, event):
+        if (watched is self.window and event.type() == QEvent.Type.MouseButtonPress
+                and not self.window.geometry().contains(event.globalPosition().toPoint())):
+            if self._anchor.contains(event.globalPosition().toPoint()):
+                self._dismissed_at_icon = monotonic()
+            self._hide_player()
+            return True
+        return super().eventFilter(watched, event)
 
     def _application_state_changed(self, state):
         # Cocoa also sends ApplicationActive when the Dock icon is clicked

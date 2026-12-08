@@ -15,7 +15,7 @@ Window {
     property bool pointsUp: false
     property int arrowX: width / 2
     title: "znacTime"
-    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    flags: Qt.Popup | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: "transparent"
     width: onMac ? 304 : 320
     height: contents.implicitHeight + 40
