@@ -78,9 +78,10 @@ when the main window is minimized or showing a different month. Click the
 day type to edit it and press Enter to save. The player follows the work
 schedule's expected-finish setting. Click outside it or press Escape to dismiss.
 
-Closing the main window keeps tracking active in the tray. Left-click the icon
-for the player, or right-click and choose **Open znacTime** to restore the
-main window. Choose **Exit** from the same menu to quit the application.
+Closing the main window keeps tracking active in the tray. Click the macOS
+Dock icon or launch the Windows shortcut again to restore the window.
+You can also right-click the tray
+icon and choose **Open znacTime**. Choose **Exit** from that menu to quit.
 
 ### Edit time and interruptions
 
@@ -227,10 +228,10 @@ znacTime verifies the full SQLite backup before replacing the active database wi
 an empty one. Existing records remain in the backup, which still needs a compatible
 newer app to open. Cancelling or a backup failure leaves the existing database in place.
 
-Only one znacTime process may use a database at a time. A second launch shows a
-standalone **znacTime is already running** dialog with one **Exit application** action;
-it does not open the database, table, header, or main window. Closing that dialog by its
-button, window close control, or keyboard shortcut terminates only the second process.
+Only one znacTime process may use a database at a time. On Windows, a second
+launch asks the running instance for that database to show its window. If the
+running instance cannot receive the request, an **already running** dialog
+lets you close the second process.
 The operating-system lock is released automatically when the running process exits or
 crashes.
 

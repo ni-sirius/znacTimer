@@ -28,6 +28,7 @@ class WorkdayTray(QObject):
         self.window = None
         self._dismissed_at_icon = None
         self._anchor = QRect()
+        self._application_state = QGuiApplication.applicationState()
         self._original_quit_on_close = QGuiApplication.quitOnLastWindowClosed()
         icon = QIcon(str(app_icon))
         if QGuiApplication.platformName() == "cocoa":
@@ -44,6 +45,8 @@ class WorkdayTray(QObject):
         # There we show the menu only for Qt's secondary-click notification.
         if QGuiApplication.platformName() == "windows":
             self.icon.setContextMenu(self.menu)
+        if QGuiApplication.platformName() == "cocoa":
+            QGuiApplication.instance().applicationStateChanged.connect(self._application_state_changed)
         self.icon.activated.connect(self.activate)
         main_window.visibleChanged.connect(self._main_visibility_changed)
         controller.confirmation.connect(self._surface_dialog)
@@ -111,6 +114,15 @@ class WorkdayTray(QObject):
         self.window.raise_()
         self.window.requestActivate()
 
+    def _application_state_changed(self, state):
+        # Cocoa also sends ApplicationActive when the Dock icon is clicked
+        # while the application is already active.
+        was_active = self._application_state == Qt.ApplicationActive
+        self._application_state = state
+        if (state == Qt.ApplicationActive and not self.main_window.isVisible()
+                and (was_active or not (self.window and self.window.isVisible()))):
+            self.open_main_window()
+
     def _focus_changed(self):
         if self.window.isVisible() and not self.window.isActive():
             if self._anchor.contains(QCursor.pos()):
@@ -139,6 +151,8 @@ class WorkdayTray(QObject):
         target.requestActivate()
 
     def shutdown(self):
+        if QGuiApplication.platformName() == "cocoa":
+            QGuiApplication.instance().applicationStateChanged.disconnect(self._application_state_changed)
         self.icon.hide()
         self.icon.setContextMenu(None)
         self.menu.close()

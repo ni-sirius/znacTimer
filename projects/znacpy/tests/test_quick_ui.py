@@ -243,6 +243,31 @@ class QuickUITest(unittest.TestCase):
         self.app.processEvents()
         self.assertFalse(tray.window.isVisible())
 
+    def test_dock_activation_restores_window_after_close(self):
+        main = self.window.window
+        tray = self.window.tray
+        tray.icon.show()
+        with patch.object(QSystemTrayIcon, "isSystemTrayAvailable", return_value=True):
+            main.close()
+        self.assertFalse(main.isVisible())
+        tray._application_state_changed(Qt.ApplicationActive)
+        self.assertTrue(main.isVisible())
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows shortcut relaunch")
+    def test_second_launch_restores_database_window(self):
+        from znactime.ui.quick.windows_reopen import listen_for_reopen, request_reopen
+
+        main = self.window.window
+        main.hide()
+        database = self.root / "test.db"
+        server = listen_for_reopen(database, self.window.tray.open_main_window)
+        try:
+            self.assertFalse(request_reopen(self.root / "another.db"))
+            self.assertTrue(request_reopen(database))
+            self.assertTrue(QTest.qWaitForWindowExposed(main))
+        finally:
+            server.close()
+
     def press_tab(self, *, reverse=False, backtab=False):
         QTest.keyClick(self.window.window, Qt.Key_Backtab if backtab else Qt.Key_Tab,
                        Qt.ShiftModifier if reverse else Qt.NoModifier)

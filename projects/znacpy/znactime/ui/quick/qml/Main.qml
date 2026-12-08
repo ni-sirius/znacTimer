@@ -94,7 +94,11 @@ ApplicationWindow {
     }
 
     onClosing: function(event) {
-        if (workdayTray && workdayTray.keepRunningOnClose()) return
+        if (workdayTray && workdayTray.keepRunningOnClose()) {
+            event.accepted = false
+            window.hide()
+            return
+        }
         if (ui.busy) {
             event.accepted = false
             controller.cancelTask()

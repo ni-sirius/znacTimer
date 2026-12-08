@@ -87,17 +87,29 @@ def main(argv=None, *, database=None, settings=None):
             if repository is None:
                 return 0
             window = None
+            reopen_server = None
             try:
                 window = TimeTrackerApp(repository=repository, settings=runtime_settings)
                 if splash is not None:
                     splash.wait_for_frame(window.window)
                 window.show()
+                if sys.platform == "win32":
+                    from znactime.ui.quick.windows_reopen import listen_for_reopen
+
+                    reopen_server = listen_for_reopen(target, window.tray.open_main_window)
                 return app.exec()
             finally:
+                if reopen_server is not None:
+                    reopen_server.close()
                 if window is not None:
                     window.shutdown()
                 repository.close()
     except ApplicationAlreadyRunning:
+        if sys.platform == "win32":
+            from znactime.ui.quick.windows_reopen import request_reopen
+
+            if request_reopen(target):
+                return 0
         _show_already_running_dialog()
         return 0
     finally:
