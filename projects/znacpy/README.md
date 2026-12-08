@@ -80,7 +80,7 @@ schedule's expected-finish setting. Click outside it or press Escape to dismiss.
 
 Closing the main window keeps tracking active in the tray. Click the macOS
 Dock icon or launch the Windows shortcut again to restore the window.
-You can also right-click the tray
+You can also click the name or icon in the player, or right-click the tray
 icon and choose **Open znacTime**. Choose **Exit** from that menu to quit.
 
 ### Edit time and interruptions

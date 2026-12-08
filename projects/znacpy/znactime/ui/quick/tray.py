@@ -105,6 +105,7 @@ class WorkdayTray(QObject):
                 return
             self.window.activeChanged.connect(self._focus_changed)
             self.window.installEventFilter(self)
+            self.window.openMainRequested.connect(self.open_main_window)
             if QGuiApplication.platformName() == "cocoa":
                 from znactime.ui.quick.macos_menu_bar import watch_menu_bar
 

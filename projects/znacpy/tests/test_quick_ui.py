@@ -243,6 +243,16 @@ class QuickUITest(unittest.TestCase):
         self.app.processEvents()
         self.assertFalse(tray.window.isVisible())
 
+    def test_player_title_restores_hidden_window(self):
+        main = self.window.window
+        main.hide()
+        tray = self.window.tray
+        tray.activate(QSystemTrayIcon.Trigger)
+        QTest.qWait(30)
+        self.click(tray.window.findChild(QObject, "trayOpenApp"), window=tray.window)
+        self.assertTrue(main.isVisible())
+        self.assertFalse(tray.window.isVisible())
+
     def test_dock_activation_restores_window_after_close(self):
         main = self.window.window
         tray = self.window.tray
