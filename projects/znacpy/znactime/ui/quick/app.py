@@ -19,7 +19,7 @@ APP_ICON_PATH = QML_DIRECTORY.parents[1] / "qt" / "assets" / "app_icon.png"
 
 
 class TimeTrackerApp:
-    def __init__(self, repository, settings, *, clock=None):
+    def __init__(self, repository, settings, *, clock=None, quit_on_close=False):
         # A shared, customizable style is available on both supported platforms.
         if QQuickStyle.name() != "Fusion":
             QQuickStyle.setStyle("Fusion")
@@ -35,6 +35,7 @@ class TimeTrackerApp:
         self.errors = []
         self.engine.warnings.connect(self._record_warnings)
         self.engine.setInitialProperties({
+            "quitOnClose": quit_on_close,
             "controller": self.controller,
             "menuAccessKeys": self.menu_access_keys,
             "focusNavigation": self.focus_navigation,

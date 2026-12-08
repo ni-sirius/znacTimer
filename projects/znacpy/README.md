@@ -157,6 +157,7 @@ On Windows, the local convenience scripts use the project `.venv` directly:
 
 ```cmd
 scripts\run_dev.cmd
+scripts\run_dev.cmd --production
 scripts\build_windows.cmd
 scripts\build_windows.cmd --run
 scripts\build_windows.cmd --release
@@ -176,11 +177,16 @@ crashed on the macOS 15 runner with missing system framework symbols.
 
 ```bash
 ./scripts/run_dev.sh
+./scripts/run_dev.sh --production
 ./scripts/build_macos.sh
 ./scripts/build_macos.sh --run
 ./scripts/build_macos.sh --release
 ./scripts/build_macos.sh --release --run
 ```
+
+On both platforms, closing the main window exits a `run_dev` session. Pass
+`--production` to keep tracking in the tray after closing the window, as in the
+packaged app. Right-click the tray or menu bar icon and choose **Exit** to quit.
 
 Without `--release`, the build script creates only the `.app`. `--release` additionally
 creates the ad-hoc-signed DMG, checksum, and release manifest. `--run` opens the `.app`,

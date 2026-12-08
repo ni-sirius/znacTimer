@@ -10,6 +10,7 @@ ApplicationWindow {
     required property var menuAccessKeys
     required property var focusNavigation
     property QtObject workdayTray
+    property bool quitOnClose: false
     readonly property bool focusNavigationEnabled: !ui.busy && !menuNavigationActive
         && !monthHeader.popupVisible && !settingsDialog.visible && !cellEditor.visible
         && !notificationDialog.visible && !confirmationDialog.visible && !taskDialog.visible && !aboutDialog.visible
@@ -113,6 +114,10 @@ ApplicationWindow {
     }
 
     onClosing: function(event) {
+        if (quitOnClose && workdayTray) {
+            workdayTray.exitApplication()
+            return
+        }
         if (workdayTray && workdayTray.keepRunningOnClose()) {
             event.accepted = false
             window.hide()

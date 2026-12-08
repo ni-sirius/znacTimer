@@ -227,6 +227,23 @@ class QuickUITest(unittest.TestCase):
         self.assertEqual(exits.count(), 1)
         self.assertFalse(tray.icon.isVisible())
 
+    def test_dev_close_exits_with_tray_available(self):
+        main = self.window.window
+        main.setProperty("quitOnClose", True)
+        tray = self.window.tray
+        tray.icon.show()
+        self.enterContext(patch.object(QSystemTrayIcon, "isSystemTrayAvailable", return_value=True))
+        watchdog = QTimer()
+        watchdog.setSingleShot(True)
+        watchdog.timeout.connect(lambda: self.app.exit(99))
+        watchdog.start(4000)
+        QTimer.singleShot(0, main, main.close)
+        try:
+            self.assertEqual(self.app.exec(), 0)
+        finally:
+            watchdog.stop()
+        self.assertFalse(tray.icon.isVisible())
+
     def test_tray_dismisses_on_focus_loss_and_main_window_close(self):
         tray = self.window.tray
         tray.activate(QSystemTrayIcon.Trigger)
