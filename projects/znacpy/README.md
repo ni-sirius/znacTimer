@@ -129,7 +129,7 @@ indicator, and the month remains available for review.
 
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
 - CPython 3.12 (installed automatically by uv when needed)
-- 64-bit Windows or macOS on Apple silicon
+- 64-bit Windows or macOS 14 or later on Apple silicon
 
 ### Install and run
 
