@@ -6,6 +6,7 @@ Window {
     id: popup
     objectName: "trayPlayer"
     required property var controller
+    signal openMainRequested()
     readonly property var ui: controller.state
     readonly property var colors: ui.colors
     property var day: ({})
@@ -15,7 +16,7 @@ Window {
     property bool pointsUp: false
     property int arrowX: width / 2
     title: "znacTime"
-    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    flags: Qt.Popup | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: "transparent"
     width: onMac ? 304 : 320
     height: contents.implicitHeight + 40
@@ -93,16 +94,29 @@ Window {
         spacing: 10
         RowLayout {
             spacing: 7
-            Image {
-                source: "../../qt/assets/app_icon.png"
-                Layout.preferredWidth: 22
-                Layout.preferredHeight: 22
-            }
-            Label {
-                text: popup.title
-                font.weight: Font.DemiBold
-                color: popup.colors.player.text
+            ToolButton {
+                id: openApp
+                objectName: "trayOpenApp"
                 Layout.fillWidth: true
+                text: popup.title
+                Accessible.name: "Open " + text
+                padding: 0
+                background: null
+                contentItem: RowLayout {
+                    spacing: 7
+                    Image {
+                        source: "../../qt/assets/app_icon.png"
+                        Layout.preferredWidth: 22
+                        Layout.preferredHeight: 22
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: openApp.text
+                        font.weight: Font.DemiBold
+                        color: popup.colors.player.text
+                    }
+                }
+                onClicked: popup.openMainRequested()
             }
             Rectangle {
                 width: 8

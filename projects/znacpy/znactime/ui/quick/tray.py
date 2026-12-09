@@ -2,7 +2,7 @@
 
 from time import monotonic
 
-from PySide6.QtCore import QCoreApplication, QObject, QPoint, QRect, QSize, Qt, QUrl, Slot
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QRect, QSize, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QCursor, QGuiApplication, QIcon
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
@@ -19,6 +19,8 @@ def popover_position(anchor, available, size):
 
 
 class WorkdayTray(QObject):
+    nativeMenuRequested = Signal()
+
     def __init__(self, engine, controller, main_window, qml_directory, app_icon):
         super().__init__(engine)
         self.engine = engine
@@ -28,6 +30,7 @@ class WorkdayTray(QObject):
         self.window = None
         self._dismissed_at_icon = None
         self._anchor = QRect()
+        self._application_state = QGuiApplication.applicationState()
         self._original_quit_on_close = QGuiApplication.quitOnLastWindowClosed()
         icon = QIcon(str(app_icon))
         if QGuiApplication.platformName() == "cocoa":
@@ -44,7 +47,10 @@ class WorkdayTray(QObject):
         # There we show the menu only for Qt's secondary-click notification.
         if QGuiApplication.platformName() == "windows":
             self.icon.setContextMenu(self.menu)
+        if QGuiApplication.platformName() == "cocoa":
+            QGuiApplication.instance().applicationStateChanged.connect(self._application_state_changed)
         self.icon.activated.connect(self.activate)
+        main_window.installEventFilter(self)
         main_window.visibleChanged.connect(self._main_visibility_changed)
         controller.confirmation.connect(self._surface_dialog)
         controller.notification.connect(self._surface_dialog)
@@ -70,7 +76,11 @@ class WorkdayTray(QObject):
 
     def activate(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.Context and self.icon.contextMenu() is None:
-            self.menu.popup(QCursor.pos())
+            self._hide_player()
+            if QGuiApplication.platformName() == "cocoa":
+                self.nativeMenuRequested.emit()
+            else:
+                self.menu.popup(QCursor.pos())
             return
         if reason != QSystemTrayIcon.ActivationReason.Trigger:
             return
@@ -95,6 +105,12 @@ class WorkdayTray(QObject):
                 self.controller.notification.emit("Cannot open workday player", "The workday player interface could not be loaded.")
                 return
             self.window.activeChanged.connect(self._focus_changed)
+            self.window.installEventFilter(self)
+            self.window.openMainRequested.connect(self.open_main_window)
+            if QGuiApplication.platformName() == "cocoa":
+                from znactime.ui.quick.macos_menu_bar import watch_menu_bar
+
+                watch_menu_bar(self.window, self.icon)
 
         anchor = self.icon.geometry()
         screen = QGuiApplication.screenAt(anchor.center()) if anchor.isValid() else None
@@ -110,6 +126,30 @@ class WorkdayTray(QObject):
         self.window.show()
         self.window.raise_()
         self.window.requestActivate()
+
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Type.Expose, QEvent.Type.Hide, QEvent.Type.WindowStateChange):
+            self.controller.set_clock_visible(any(
+                window is not None and window.isVisible() and window.isExposed()
+                and not (window.windowStates() & Qt.WindowMinimized)
+                for window in (self.main_window, self.window)
+            ))
+        if (watched is self.window and event.type() == QEvent.Type.MouseButtonPress
+                and not self.window.geometry().contains(event.globalPosition().toPoint())):
+            if self._anchor.contains(event.globalPosition().toPoint()):
+                self._dismissed_at_icon = monotonic()
+            self._hide_player()
+            return True
+        return super().eventFilter(watched, event)
+
+    def _application_state_changed(self, state):
+        # Cocoa also sends ApplicationActive when the Dock icon is clicked
+        # while the application is already active.
+        was_active = self._application_state == Qt.ApplicationActive
+        self._application_state = state
+        if (state == Qt.ApplicationActive and not self.main_window.isVisible()
+                and (was_active or not (self.window and self.window.isVisible()))):
+            self.open_main_window()
 
     def _focus_changed(self):
         if self.window.isVisible() and not self.window.isActive():
@@ -129,6 +169,7 @@ class WorkdayTray(QObject):
         if self.window is not None and self.window.isVisible():
             self.open_main_window()
 
+    @Slot()
     def open_main_window(self):
         self._hide_player()
         if self.main_window.windowStates() & Qt.WindowMinimized:
@@ -139,12 +180,16 @@ class WorkdayTray(QObject):
         target.requestActivate()
 
     def shutdown(self):
+        self.main_window.removeEventFilter(self)
+        if QGuiApplication.platformName() == "cocoa":
+            QGuiApplication.instance().applicationStateChanged.disconnect(self._application_state_changed)
         self.icon.hide()
         self.icon.setContextMenu(None)
         self.menu.close()
         self.menu = None
         QGuiApplication.setQuitOnLastWindowClosed(self._original_quit_on_close)
         if self.window is not None:
+            self.window.removeEventFilter(self)
             self.window.activeChanged.disconnect(self._focus_changed)
             self.window.hide()
             self.window = None

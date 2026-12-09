@@ -12,4 +12,4 @@ if [[ ! -x "$PROJECT_PYTHON" ]]; then
 fi
 
 cd "$PROJECT_ROOT"
-exec "$PROJECT_PYTHON" -m znactime "$@"
+exec "$PROJECT_PYTHON" -m znactime --dev "$@"

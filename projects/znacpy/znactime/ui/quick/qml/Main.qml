@@ -10,6 +10,7 @@ ApplicationWindow {
     required property var menuAccessKeys
     required property var focusNavigation
     property QtObject workdayTray
+    property bool quitOnClose: false
     readonly property bool focusNavigationEnabled: !ui.busy && !menuNavigationActive
         && !monthHeader.popupVisible && !settingsDialog.visible && !cellEditor.visible
         && !notificationDialog.visible && !confirmationDialog.visible && !taskDialog.visible && !aboutDialog.visible
@@ -93,8 +94,35 @@ ApplicationWindow {
         height = ui.initialHeight
     }
 
+    Component {
+        id: nativeTrayMenu
+        Menu {
+            objectName: "nativeTrayMenu"
+            popupType: Popup.Native
+            MenuItem { text: "Open znacTime"; onTriggered: window.workdayTray.open_main_window() }
+            MenuSeparator {}
+            MenuItem { text: "Exit"; onTriggered: window.workdayTray.exitApplication() }
+        }
+    }
+    Connections {
+        property var menu: null
+        target: window.workdayTray
+        function onNativeMenuRequested() {
+            if (!menu) menu = nativeTrayMenu.createObject(window.contentItem)
+            menu.popup(window.contentItem)
+        }
+    }
+
     onClosing: function(event) {
-        if (workdayTray && workdayTray.keepRunningOnClose()) return
+        if (quitOnClose && workdayTray) {
+            workdayTray.exitApplication()
+            return
+        }
+        if (workdayTray && workdayTray.keepRunningOnClose()) {
+            event.accepted = false
+            window.hide()
+            return
+        }
         if (ui.busy) {
             event.accepted = false
             controller.cancelTask()

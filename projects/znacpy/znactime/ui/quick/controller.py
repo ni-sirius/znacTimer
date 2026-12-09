@@ -99,7 +99,15 @@ class ApplicationController(QObject):
         self._timer = QTimer(self)
         self._timer.setInterval(60_000)
         self._timer.timeout.connect(self.tick)
-        self._timer.start()
+
+    def set_clock_visible(self, visible):
+        if self._shutting_down or visible == self._timer.isActive():
+            return
+        if visible:
+            self._timer.start()
+            self.tick()  # Catch up elapsed time and date changes before the next minute.
+        else:
+            self._timer.stop()
 
     @Property(QObject, constant=True)
     def monthModel(self):

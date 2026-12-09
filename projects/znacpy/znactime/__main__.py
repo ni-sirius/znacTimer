@@ -55,13 +55,15 @@ def _macos_bundle_supplies_icon():
 
 def main(argv=None, *, database=None, settings=None):
     runtime_arguments = sys.argv[1:] if argv is None else list(argv)
+    quit_on_close = "--dev" in runtime_arguments and "--production" not in runtime_arguments
+    app_arguments = [arg for arg in runtime_arguments if arg not in (STARTUP_SPLASH_OPTION, "--dev", "--production")]
     if "--smoke-test" in runtime_arguments:
         from znactime.smoke import cli_main
 
-        return cli_main([arg for arg in runtime_arguments if arg != STARTUP_SPLASH_OPTION])
+        return cli_main(app_arguments)
 
     _set_windows_app_user_model_id()
-    app = QApplication([arg for arg in sys.argv if arg != STARTUP_SPLASH_OPTION])
+    app = QApplication([sys.argv[0], *app_arguments])
     app.setOrganizationName(ORGANIZATION_NAME)
     app.setApplicationName(APP_NAME)
     if not _macos_bundle_supplies_icon():
@@ -87,17 +89,29 @@ def main(argv=None, *, database=None, settings=None):
             if repository is None:
                 return 0
             window = None
+            reopen_server = None
             try:
-                window = TimeTrackerApp(repository=repository, settings=runtime_settings)
+                window = TimeTrackerApp(repository=repository, settings=runtime_settings, quit_on_close=quit_on_close)
                 if splash is not None:
                     splash.wait_for_frame(window.window)
                 window.show()
+                if sys.platform == "win32":
+                    from znactime.ui.quick.windows_reopen import listen_for_reopen
+
+                    reopen_server = listen_for_reopen(target, window.tray.open_main_window)
                 return app.exec()
             finally:
+                if reopen_server is not None:
+                    reopen_server.close()
                 if window is not None:
                     window.shutdown()
                 repository.close()
     except ApplicationAlreadyRunning:
+        if sys.platform == "win32":
+            from znactime.ui.quick.windows_reopen import request_reopen
+
+            if request_reopen(target):
+                return 0
         _show_already_running_dialog()
         return 0
     finally:

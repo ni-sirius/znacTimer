@@ -344,7 +344,7 @@ class PackagingBuildTest(unittest.TestCase):
         )
 
         self.assertTrue(run_script.startswith("#!/usr/bin/env bash\n"))
-        self.assertIn('"$PROJECT_PYTHON" -m znactime "$@"', run_script)
+        self.assertIn('"$PROJECT_PYTHON" -m znactime --dev "$@"', run_script)
         self.assertIn('"$(uname -s)" != "Darwin"', build_script)
         self.assertIn('"$(uname -m)" != "arm64"', build_script)
         self.assertIn("PACKAGE_ARGUMENTS=(--package)", build_script)

@@ -10,7 +10,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
-from PySide6.QtCore import QObject, QPointF, QRect, QSize, QSettings, Qt, QEvent, QMetaObject, QTimer, Q_ARG
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QSize, QSettings, Qt, QEvent, QMetaObject, QTimer, Q_ARG
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QKeyEvent
 from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
@@ -173,6 +173,38 @@ class QuickUITest(unittest.TestCase):
         self.invoke(dialog, "reject")
         self.assertEqual(controller.cellValue(0, 4), "00:30")
 
+    def test_display_clock_sleeps_and_catches_up_when_either_window_returns(self):
+        main = self.window.window
+        tray = self.window.tray
+        controller = self.window.controller
+        self.assertTrue(controller.editCell(0, 2, "09:00"))
+        self.assertFalse(main.isPersistentSceneGraph())
+        self.assertFalse(main.isPersistentGraphics())
+        self.assertTrue(controller._timer.isActive())
+        main.showMinimized()
+        self.app.processEvents()
+        self.assertFalse(controller._timer.isActive())
+
+        now = controller._clock()
+        controller._clock = lambda: now + timedelta(hours=2)
+        tray.activate(QSystemTrayIcon.Trigger)
+        self.app.processEvents()
+        self.assertFalse(tray.window.isPersistentSceneGraph())
+        self.assertFalse(tray.window.isPersistentGraphics())
+        self.assertTrue(controller._timer.isActive())
+        self.assertEqual(tray.window.findChild(QObject, "trayElapsed").property("text"), "7h 30m")
+        tray.window.hide()
+        main.hide()
+        self.app.processEvents()
+        self.assertFalse(controller._timer.isActive())
+
+        controller._clock = lambda: now + timedelta(days=30)
+        tray.open_main_window()
+        self.app.processEvents()
+        self.assertTrue(controller._timer.isActive())
+        self.assertEqual((controller.year, controller.month), (2026, 7))
+        self.assertEqual(controller.state["todayRow"], 0)
+
     def test_tray_position_stays_on_icon_screen_at_both_edges(self):
         size = QSize(320, 260)
         area = QRect(-1280, 30, 1280, 960)
@@ -201,7 +233,7 @@ class QuickUITest(unittest.TestCase):
         self.assertEqual(self.window.controller.state["workState"], "paused")
         if self.app.platformName() == "windows":
             self.assertIs(tray.icon.contextMenu(), tray.menu)
-        else:
+        elif self.app.platformName() == "offscreen":
             tray.icon.activated.emit(QSystemTrayIcon.Context)
             self.assertTrue(tray.menu.isVisible())
             tray.menu.hide()
@@ -227,6 +259,23 @@ class QuickUITest(unittest.TestCase):
         self.assertEqual(exits.count(), 1)
         self.assertFalse(tray.icon.isVisible())
 
+    def test_dev_close_exits_with_tray_available(self):
+        main = self.window.window
+        main.setProperty("quitOnClose", True)
+        tray = self.window.tray
+        tray.icon.show()
+        self.enterContext(patch.object(QSystemTrayIcon, "isSystemTrayAvailable", return_value=True))
+        watchdog = QTimer()
+        watchdog.setSingleShot(True)
+        watchdog.timeout.connect(lambda: self.app.exit(99))
+        watchdog.start(4000)
+        QTimer.singleShot(0, main, main.close)
+        try:
+            self.assertEqual(self.app.exec(), 0)
+        finally:
+            watchdog.stop()
+        self.assertFalse(tray.icon.isVisible())
+
     def test_tray_dismisses_on_focus_loss_and_main_window_close(self):
         tray = self.window.tray
         tray.activate(QSystemTrayIcon.Trigger)
@@ -242,6 +291,82 @@ class QuickUITest(unittest.TestCase):
         self.window.close()
         self.app.processEvents()
         self.assertFalse(tray.window.isVisible())
+
+    def test_player_title_restores_hidden_window(self):
+        main = self.window.window
+        main.hide()
+        tray = self.window.tray
+        tray.activate(QSystemTrayIcon.Trigger)
+        QTest.qWait(30)
+        self.click(tray.window.findChild(QObject, "trayOpenApp"), window=tray.window)
+        self.assertTrue(main.isVisible())
+        self.assertFalse(tray.window.isVisible())
+
+    def test_dock_activation_restores_window_after_close(self):
+        main = self.window.window
+        tray = self.window.tray
+        tray.icon.show()
+        with patch.object(QSystemTrayIcon, "isSystemTrayAvailable", return_value=True):
+            main.close()
+        self.assertFalse(main.isVisible())
+        tray._application_state_changed(Qt.ApplicationActive)
+        self.assertTrue(main.isVisible())
+
+    def test_native_tray_menu_actions_when_main_window_is_hidden(self):
+        if self.app.platformName() != "offscreen":
+            self.skipTest("Inspect menu actions using the nonblocking headless menu")
+        main = self.window.window
+        main.hide()
+        self.window.tray.nativeMenuRequested.emit()
+        menu = self.find("nativeTrayMenu")
+        items = [item for item in menu.findChildren(QObject) if item.inherits("QQuickMenuItem")]
+        self.assertEqual([item.property("text") for item in items], ["Open znacTime", "Exit"])
+        self.invoke(items[0], "triggered")
+        self.assertTrue(main.isVisible())
+
+    def test_outside_press_dismisses_player_without_focus_change(self):
+        tray = self.window.tray
+        tray.activate(QSystemTrayIcon.Trigger)
+        QTest.qWait(20)
+        QTest.mousePress(tray.window, Qt.LeftButton, Qt.NoModifier, QPoint(-5, -5))
+        self.assertFalse(tray.window.isVisible())
+        QTest.mouseRelease(tray.window, Qt.LeftButton, Qt.NoModifier, QPoint(-5, -5))
+
+    def test_external_menu_bar_click_without_a_qt_mouse_event_dismisses_player(self):
+        from znactime.ui.quick import macos_menu_bar
+
+        tray = self.window.tray
+        tray.activate(QSystemTrayIcon.Trigger)
+        player = tray.window
+        player.hide()
+        with (patch.object(macos_menu_bar.ctypes, "CDLL") as library,
+              patch.object(macos_menu_bar.QCursor, "pos", return_value=QPoint(5, 5)),
+              patch.object(tray.icon, "geometry", return_value=QRect(200, 0, 24, 24))):
+            counter = library.return_value.CGEventSourceCounterForEventType
+            counter.return_value = 0
+            macos_menu_bar.watch_menu_bar(player, tray.icon)
+            player.setPosition(100, 24)
+            player.show()
+            QTest.qWait(70)
+            self.assertTrue(player.isVisible())
+            counter.return_value = 1
+            QTest.qWait(100)
+            self.assertFalse(player.isVisible())
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows shortcut relaunch")
+    def test_second_launch_restores_database_window(self):
+        from znactime.ui.quick.windows_reopen import listen_for_reopen, request_reopen
+
+        main = self.window.window
+        main.hide()
+        database = self.root / "test.db"
+        server = listen_for_reopen(database, self.window.tray.open_main_window)
+        try:
+            self.assertFalse(request_reopen(self.root / "another.db"))
+            self.assertTrue(request_reopen(database))
+            self.assertTrue(QTest.qWaitForWindowExposed(main))
+        finally:
+            server.close()
 
     def press_tab(self, *, reverse=False, backtab=False):
         QTest.keyClick(self.window.window, Qt.Key_Backtab if backtab else Qt.Key_Tab,
@@ -849,7 +974,7 @@ class QuickUITest(unittest.TestCase):
         from dataclasses import replace
 
         controller = self.window.controller
-        for width in (800, 900, 1250):
+        for width in (800, 900, 1250, 1920):
             self.window.window.resize(width, 900)
             for unclosed in (False, True):
                 controller._record = replace(controller._record, opening_balance_minutes=-74040)
@@ -863,6 +988,16 @@ class QuickUITest(unittest.TestCase):
                 action = self.find("monthActionButton")
                 self.assertLessEqual(carry.x() + carry.width(), action.x())
                 self.assertLessEqual(action.x() + action.width(), self.find("monthHeader").width())
+                summary = self.find("calendarWeekSummary")
+                self.assertGreaterEqual(summary.width(), summary.implicitWidth())
+                today = self.find("todayButton")
+                year = self.find("yearSelector")
+                month = self.find("monthSelector")
+                controls_width = (year.implicitWidth() + month.implicitWidth() + today.implicitWidth()
+                                  + 2 * today.parentItem().property("spacing"))
+                self.assertAlmostEqual(summary.width(), max(controls_width, summary.implicitWidth()), delta=1)
+                self.assertAlmostEqual(summary.mapToScene(QPointF(summary.width(), 0)).x(),
+                                       today.mapToScene(QPointF(today.width(), 0)).x(), delta=1)
 
     def test_pointer_and_keyboard_edit_commit_to_sqlite(self):
         self.click(self.find("monthCell_0_2"))

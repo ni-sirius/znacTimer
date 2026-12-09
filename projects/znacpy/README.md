@@ -78,9 +78,10 @@ when the main window is minimized or showing a different month. Click the
 day type to edit it and press Enter to save. The player follows the work
 schedule's expected-finish setting. Click outside it or press Escape to dismiss.
 
-Closing the main window keeps tracking active in the tray. Left-click the icon
-for the player, or right-click and choose **Open znacTime** to restore the
-main window. Choose **Exit** from the same menu to quit the application.
+Closing the main window keeps tracking active in the tray. Click the macOS
+Dock icon or launch the Windows shortcut again to restore the window.
+You can also click the name or icon in the player, or right-click the tray
+icon and choose **Open znacTime**. Choose **Exit** from that menu to quit.
 
 ### Edit time and interruptions
 
@@ -128,7 +129,7 @@ indicator, and the month remains available for review.
 
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
 - CPython 3.12 (installed automatically by uv when needed)
-- 64-bit Windows or macOS on Apple silicon
+- 64-bit Windows or macOS 14 or later on Apple silicon
 
 ### Install and run
 
@@ -156,6 +157,7 @@ On Windows, the local convenience scripts use the project `.venv` directly:
 
 ```cmd
 scripts\run_dev.cmd
+scripts\run_dev.cmd --production
 scripts\build_windows.cmd
 scripts\build_windows.cmd --run
 scripts\build_windows.cmd --release
@@ -175,11 +177,16 @@ crashed on the macOS 15 runner with missing system framework symbols.
 
 ```bash
 ./scripts/run_dev.sh
+./scripts/run_dev.sh --production
 ./scripts/build_macos.sh
 ./scripts/build_macos.sh --run
 ./scripts/build_macos.sh --release
 ./scripts/build_macos.sh --release --run
 ```
+
+On both platforms, closing the main window exits a `run_dev` session. Pass
+`--production` to keep tracking in the tray after closing the window, as in the
+packaged app. Right-click the tray or menu bar icon and choose **Exit** to quit.
 
 Without `--release`, the build script creates only the `.app`. `--release` additionally
 creates the ad-hoc-signed DMG, checksum, and release manifest. `--run` opens the `.app`,
@@ -227,10 +234,10 @@ znacTime verifies the full SQLite backup before replacing the active database wi
 an empty one. Existing records remain in the backup, which still needs a compatible
 newer app to open. Cancelling or a backup failure leaves the existing database in place.
 
-Only one znacTime process may use a database at a time. A second launch shows a
-standalone **znacTime is already running** dialog with one **Exit application** action;
-it does not open the database, table, header, or main window. Closing that dialog by its
-button, window close control, or keyboard shortcut terminates only the second process.
+Only one znacTime process may use a database at a time. On Windows, a second
+launch asks the running instance for that database to show its window. If the
+running instance cannot receive the request, an **already running** dialog
+lets you close the second process.
 The operating-system lock is released automatically when the running process exits or
 crashes.
 
