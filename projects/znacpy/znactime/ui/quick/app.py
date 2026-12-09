@@ -34,6 +34,7 @@ class TimeTrackerApp:
         self._first_show = True
         self.errors = []
         self.engine.warnings.connect(self._record_warnings)
+        self.engine.objectCreated.connect(self._configure_graphics)
         self.engine.setInitialProperties({
             "quitOnClose": quit_on_close,
             "controller": self.controller,
@@ -56,6 +57,14 @@ class TimeTrackerApp:
             rows_height = sum(row["height"] for row in layout["rows"])
             available = self.window.screen().availableGeometry().height()
             self.window.setHeight(min(available - 48, max(500, rows_height + 270)))
+
+    @staticmethod
+    def _configure_graphics(root, _url):
+        if isinstance(root, QQuickWindow):
+            # Include the dialog windows owned by Main.qml and the lazily loaded player.
+            for window in (root, *root.findChildren(QQuickWindow)):
+                window.setPersistentSceneGraph(False)
+                window.setPersistentGraphics(False)
 
     def _record_warnings(self, errors):
         self.errors.extend(error.toString() for error in errors)

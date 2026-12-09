@@ -50,6 +50,7 @@ class WorkdayTray(QObject):
         if QGuiApplication.platformName() == "cocoa":
             QGuiApplication.instance().applicationStateChanged.connect(self._application_state_changed)
         self.icon.activated.connect(self.activate)
+        main_window.installEventFilter(self)
         main_window.visibleChanged.connect(self._main_visibility_changed)
         controller.confirmation.connect(self._surface_dialog)
         controller.notification.connect(self._surface_dialog)
@@ -127,6 +128,12 @@ class WorkdayTray(QObject):
         self.window.requestActivate()
 
     def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Type.Expose, QEvent.Type.Hide, QEvent.Type.WindowStateChange):
+            self.controller.set_clock_visible(any(
+                window is not None and window.isVisible() and window.isExposed()
+                and not (window.windowStates() & Qt.WindowMinimized)
+                for window in (self.main_window, self.window)
+            ))
         if (watched is self.window and event.type() == QEvent.Type.MouseButtonPress
                 and not self.window.geometry().contains(event.globalPosition().toPoint())):
             if self._anchor.contains(event.globalPosition().toPoint()):
@@ -173,6 +180,7 @@ class WorkdayTray(QObject):
         target.requestActivate()
 
     def shutdown(self):
+        self.main_window.removeEventFilter(self)
         if QGuiApplication.platformName() == "cocoa":
             QGuiApplication.instance().applicationStateChanged.disconnect(self._application_state_changed)
         self.icon.hide()
@@ -181,6 +189,7 @@ class WorkdayTray(QObject):
         self.menu = None
         QGuiApplication.setQuitOnLastWindowClosed(self._original_quit_on_close)
         if self.window is not None:
+            self.window.removeEventFilter(self)
             self.window.activeChanged.disconnect(self._focus_changed)
             self.window.hide()
             self.window = None

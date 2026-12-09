@@ -104,14 +104,14 @@ class PackagedStoragePrerequisiteTest(unittest.TestCase):
             ) as open_repository,
             patch("znactime.__main__.TimeTrackerApp", return_value=window) as window_type,
         ):
-            result = main(database=target, settings=settings)
+            result = main(argv=[], database=target, settings=settings)
 
         self.assertEqual(result, application.exec.return_value)
         open_repository.assert_called_once_with(
             default_workday_minutes=450,
             target=target,
         )
-        window_type.assert_called_once_with(repository=repository, settings=settings)
+        window_type.assert_called_once_with(repository=repository, settings=settings, quit_on_close=False)
         window.show.assert_called_once_with()
         repository.close.assert_called_once_with()
 

@@ -173,6 +173,38 @@ class QuickUITest(unittest.TestCase):
         self.invoke(dialog, "reject")
         self.assertEqual(controller.cellValue(0, 4), "00:30")
 
+    def test_display_clock_sleeps_and_catches_up_when_either_window_returns(self):
+        main = self.window.window
+        tray = self.window.tray
+        controller = self.window.controller
+        self.assertTrue(controller.editCell(0, 2, "09:00"))
+        self.assertFalse(main.isPersistentSceneGraph())
+        self.assertFalse(main.isPersistentGraphics())
+        self.assertTrue(controller._timer.isActive())
+        main.showMinimized()
+        self.app.processEvents()
+        self.assertFalse(controller._timer.isActive())
+
+        now = controller._clock()
+        controller._clock = lambda: now + timedelta(hours=2)
+        tray.activate(QSystemTrayIcon.Trigger)
+        self.app.processEvents()
+        self.assertFalse(tray.window.isPersistentSceneGraph())
+        self.assertFalse(tray.window.isPersistentGraphics())
+        self.assertTrue(controller._timer.isActive())
+        self.assertEqual(tray.window.findChild(QObject, "trayElapsed").property("text"), "7h 30m")
+        tray.window.hide()
+        main.hide()
+        self.app.processEvents()
+        self.assertFalse(controller._timer.isActive())
+
+        controller._clock = lambda: now + timedelta(days=30)
+        tray.open_main_window()
+        self.app.processEvents()
+        self.assertTrue(controller._timer.isActive())
+        self.assertEqual((controller.year, controller.month), (2026, 7))
+        self.assertEqual(controller.state["todayRow"], 0)
+
     def test_tray_position_stays_on_icon_screen_at_both_edges(self):
         size = QSize(320, 260)
         area = QRect(-1280, 30, 1280, 960)
